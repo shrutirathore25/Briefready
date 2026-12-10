@@ -3,14 +3,31 @@ import re
 from . import config
 from .evidence import locate
 from .llm import ask_llm
-from .rules import MISSING, find_features, find_vague
+from .rules import (MISSING_BY_TYPE, TOPIC_WORDS, detect_type, find_features,
+                    find_vague)
 from .schemas import AnalyzeResponse, CheckItem, Item, Question, Span
 
 ORDER = {"High": 0, "Medium": 1, "Low": 2}
 
 
+MAX_EXTRA_AI_MISSING = 2
+
+
 def _overlap(a, b):
     return a[0] < b[1] and b[0] < a[1]
+
+
+def _is_just_vague(text, span, vague_spans):
+    """True if a 'confirmed' quote is only a vague word plus at most two other words
+    (e.g. 'modern website', 'done before Diwali'): it belongs in Unclear, not Confirmed."""
+    inside = [v for v in vague_spans if _overlap(span, v)]
+    if not inside:
+        return False
+    rest = list(text[span[0]:span[1]])
+    for vs, ve in inside:
+        for k in range(max(vs, span[0]), min(ve, span[1])):
+            rest[k - span[0]] = " "
+    return len(re.findall(r"[A-Za-z0-9\u0900-\u097F]+", "".join(rest))) <= 2
 
 
 async def analyze(text: str) -> AnalyzeResponse:
@@ -36,45 +53,65 @@ async def analyze(text: str) -> AnalyzeResponse:
     else:
         notes.append("No AI key configured; used rule-based analysis.")
 
+    vague = list(find_vague(text))
+    vague_spans = [(v[0], v[1]) for v in vague]
+    project_type = detect_type(text, project_type if mode == "ai" else "")
+    ai_missing = []
+
     # 1) AI output: keep ONLY what is provable from the original text
     if proposal:
-        for r in proposal.requirements:
-            sp = locate(r.evidence, text)
-            if sp:
-                add("confirmed", r.text, sp, source="ai", priority="Medium")
-            else:
-                notes.append("Rejected unsupported AI requirement: " + r.text[:60])
         for u in proposal.unclear:
             sp = locate(u.evidence, text)
             if sp:
                 add("unclear", u.item, sp, why=u.why, question=u.question, source="ai")
             else:
                 notes.append("Rejected unsupported AI item: " + u.item[:60])
-        for m in proposal.missing:
-            add("missing", m.label, why=m.why, question=m.question, source="ai")
+        for r in proposal.requirements:
+            sp = locate(r.evidence, text)
+            if not sp:
+                notes.append("Rejected unsupported AI requirement: " + r.text[:60])
+            elif _is_just_vague(text, sp, vague_spans) or any(
+                    st == "unclear" and _overlap(sp, usp) for st, usp in taken):
+                notes.append("Moved vague wording to Unclear: " + r.text[:60])
+            else:
+                add("confirmed", r.text, sp, source="ai", priority="Medium")
+        ai_missing = list(proposal.missing)
 
     # 2) Rules: vague words are ALWAYS flagged unclear
-    for s, e, matched, why, q, prio in find_vague(text):
+    for s, e, matched, why, q, prio in vague:
         if any(st == "unclear" and _overlap((s, e), sp) for st, sp in taken):
             continue
-        add("unclear", matched if matched.isupper() else matched.capitalize(), (s, e), why=why, question=q,
-            priority=prio, source="rule")
+        add("unclear", matched if matched.isupper() else matched[0].upper() + matched[1:], (s, e),
+            why=why, question=q, priority=prio, source="rule")
 
-    # 3) Rules: explicit features become confirmed (fallback mode, or AI found none)
-    if mode == "fallback" or not any(i.status == "confirmed" for i in items):
-        for s, e, matched, label in find_features(text):
-            if any(_overlap((s, e), sp) for st, sp in taken if st == "confirmed"):
-                continue
-            add("confirmed", label, (s, e), source="rule")
+    # 3) Rules: explicit features become confirmed (never on top of vague or already-confirmed words)
+    for s, e, matched, label in find_features(text):
+        if any(_overlap((s, e), sp) for st, sp in taken):
+            continue
+        add("confirmed", label, (s, e), source="rule")
 
-    # 4) Rules: important decisions never mentioned -> missing
-    for topic, label, pattern, q, prio, why in MISSING:
+    # 4) Missing decisions: the checklist for THIS project type, minus anything the client mentioned
+    checks = MISSING_BY_TYPE.get(project_type, MISSING_BY_TYPE["general"])
+    for topic, label, pattern, q, prio, why in checks:
         if re.search(pattern, text, re.I):
             continue
-        first = label.split()[0].lower()
-        if any(i.status == "missing" and first in i.label.lower() for i in items):
-            continue
         add("missing", label, why=why, question=q, priority=prio, source="rule")
+
+    # 5) AI-suggested missing items: only extras that match no known topic (max 2).
+    #    Anything matching a known topic is covered above (or was stated by the client).
+    extras = 0
+    for m in ai_missing:
+        label = (m.label or "").strip()
+        if not label or extras >= MAX_EXTRA_AI_MISSING:
+            continue
+        if any(re.search(TOPIC_WORDS[t], label, re.I) for t in TOPIC_WORDS if t in {c[0] for c in checks}):
+            continue
+        if any(re.search(w, label, re.I) for w in TOPIC_WORDS.values()):
+            continue  # a known topic of another project type: not relevant here
+        if any(i.status == "missing" and i.label.lower() == label.lower() for i in items):
+            continue
+        add("missing", label, why=m.why, question=m.question, priority="Medium", source="ai")
+        extras += 1
 
     return build(text, project_type, mode, notes, items)
 
