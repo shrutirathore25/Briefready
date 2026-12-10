@@ -6,9 +6,7 @@
 
 Paste a request, and BriefReady separates what the client confirmed from what is unclear and what is missing. Every confirmed item is backed by the client's own words.
 
-[![BriefReady live demo, click to open](docs/home.png)](https://YOUR-APP.vercel.app)
-
-**[Open the live app](https://YOUR-APP.vercel.app)**
+![BriefReady home page](docs/home.png)
 
 </div>
 
@@ -25,8 +23,6 @@ A short message like *"Build a modern website for my business. Make it simple an
 | **Missing** | Important decisions the client never mentioned (budget, deadline, platform and so on) |
 
 From that analysis it generates an editable project brief, a deliverables checklist and a prioritised list of questions to send back to the client.
-
-[![BriefReady analysis tool](docs/tool.png)](https://YOUR-APP.vercel.app)
 
 ## Features
 
