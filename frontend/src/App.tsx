@@ -15,6 +15,36 @@ interface Result {
   items: Item[]; brief_markdown: string; checklist: Check[]; questions: Question[]
 }
 
+interface Saved {
+  id: string; title: string; savedAt: number; text: string
+  res: Result; brief: string; checks: Check[]; qText: string
+}
+
+const HISTORY_KEY = 'briefready.history.v1'
+const HISTORY_MAX = 20
+
+function loadHistory(): Saved[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY)
+    if (!raw) return []
+    const data = JSON.parse(raw)
+    if (!Array.isArray(data)) return []
+    return data.filter((h) => h && typeof h.id === 'string' && typeof h.text === 'string'
+      && h.res && Array.isArray(h.res.items) && Array.isArray(h.checks)).slice(0, HISTORY_MAX)
+  } catch { return [] }
+}
+
+function makeTitle(t: string) {
+  const one = t.replace(/\s+/g, ' ').trim()
+  return one.length > 50 ? one.slice(0, 50).trimEnd() + '…' : one
+}
+
+function fmtDate(ms: number) {
+  try {
+    return new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  } catch { return '' }
+}
+
 const EXAMPLES = [
   'Build a modern website for my business. It should be simple, attractive and mobile-friendly. I need it ASAP.',
   'I need a modern, mobile-friendly website with Home, About and Contact pages. It should be ready ASAP. I will provide the logo.',
@@ -89,6 +119,13 @@ export default function App() {
   const [qText, setQText] = useState('')
   const [tab, setTab] = useState<'brief' | 'checklist' | 'questions'>('brief')
   const [active, setActive] = useState(0)
+  const [history, setHistory] = useState<Saved[]>(loadHistory)
+  const [currentId, setCurrentId] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [renameVal, setRenameVal] = useState('')
+  const [confirmDel, setConfirmDel] = useState<string | null>(null)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [storageOk, setStorageOk] = useState(true)
   const resultRef = useRef<HTMLDivElement>(null)
 
   // nav colour follows whichever section sits under the bar
@@ -106,6 +143,20 @@ export default function App() {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
+
+  // keep history in this browser; if storage is blocked the tool still works
+  useEffect(() => {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); setStorageOk(true) } catch { setStorageOk(false) }
+  }, [history])
+
+  // edits to the open brief are saved back to its history entry
+  useEffect(() => {
+    if (!currentId) return
+    const t = setTimeout(() => {
+      setHistory((h) => h.map((x) => (x.id === currentId ? { ...x, brief, checks, qText } : x)))
+    }, 600)
+    return () => clearTimeout(t)
+  }, [brief, checks, qText, currentId])
 
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
 
@@ -126,12 +177,38 @@ export default function App() {
       setRes(data); setBrief(data.brief_markdown); setChecks(data.checklist)
       setQText(data.questions.map((q, n) => `${n + 1}. [${q.priority}] ${q.text}`).join('\n'))
       setTab('brief')
+      const q = data.questions.map((x, n) => `${n + 1}. [${x.priority}] ${x.text}`).join('\n')
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+      setCurrentId(id)
+      setHistory((h) => [{ id, title: makeTitle(text), savedAt: Date.now(), text, res: data,
+        brief: data.brief_markdown, checks: data.checklist, qText: q }, ...h].slice(0, HISTORY_MAX))
       setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
     } catch (e) {
       setError(e instanceof Error && e.name !== 'AbortError' ? e.message
         : 'The server is waking up. Wait 30 seconds, then click Analyze again.')
     } finally { setLoading(false) }
   }
+
+  function openSaved(h: Saved) {
+    setCurrentId(null) // pause autosave while loading
+    setText(h.text); setRes(h.res); setBrief(h.brief); setChecks(h.checks); setQText(h.qText)
+    setTab('brief'); setError('')
+    setTimeout(() => {
+      setCurrentId(h.id)
+      resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 60)
+  }
+  function saveRename(id: string) {
+    const t = renameVal.trim()
+    if (t) setHistory((h) => h.map((x) => (x.id === id ? { ...x, title: t.slice(0, 80) } : x)))
+    setRenaming(null)
+  }
+  function removeSaved(id: string) {
+    setHistory((h) => h.filter((x) => x.id !== id))
+    if (id === currentId) setCurrentId(null)
+    setConfirmDel(null)
+  }
+  function clearAll() { setHistory([]); setCurrentId(null); setConfirmClear(false) }
 
   const checklistText = checks.map((c) => `${c.done ? '[x]' : '[ ]'} ${c.text}`).join('\n')
   const count = (s: Status) => res?.items.filter((i) => i.status === s).length ?? 0
@@ -150,6 +227,7 @@ export default function App() {
           <button onClick={() => go('tool')}>Try it</button>
         </div>
         <div className="absolute right-5 top-[22px] hidden gap-8 text-[16px] md:flex lg:right-11">
+          {history.length > 0 && <button onClick={() => go('history')}>Recent briefs</button>}
           <button onClick={() => go('about')}>Why trust it</button>
           <button onClick={() => go('tool')} className="font-semibold">Analyze a brief</button>
         </div>
@@ -158,7 +236,7 @@ export default function App() {
       </nav>
 
       {/* progress dashes, like the reference */}
-      <div className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 mix-blend-difference text-white"><Dash on={active} /></div>
+      <div className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 mix-blend-difference text-white">{active !== 2 && <Dash on={active} />}</div>
 
       {/* HERO */}
       <section id="top" className="sec-hero relative flex min-h-screen items-center overflow-hidden px-5 pb-24 pt-28 lg:px-11">
@@ -266,7 +344,7 @@ export default function App() {
                     const list = res.items.filter((i) => i.status === g.key)
                     return (
                       <div key={g.key} className={`rounded-[24px] p-5 ${g.bg}`}>
-                        <h3 className="flex items-center gap-2 text-[20px]"><i className={`h-3 w-3 rounded-full ${g.dot}`} />{g.title} ({list.length})</h3>
+                        <h3 className="flex items-center gap-2 text-[20px]"><i className={`h-3 w-3 rounded-full ${g.dot}`} />{g.title} <span className="font-sans text-[16px]">({list.length})</span></h3>
                         <ul className="mt-2 space-y-2 text-[15px]">
                           {list.map((i) => (
                             <li key={i.id}>
@@ -321,6 +399,54 @@ export default function App() {
                   </>)}
                 </section>
               </div>
+            </div>
+          )}
+
+          {/* HISTORY (saved in this browser, no login) */}
+          {(history.length > 0 || !storageOk) && (
+            <div id="history" className="mt-16 scroll-mt-24">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <h2 className="text-[clamp(26px,3.6vw,44px)] uppercase leading-[1.08]">Recent briefs</h2>
+                {history.length > 0 && (confirmClear ? (
+                  <span className="flex items-center gap-2 text-sm">
+                    Delete all {history.length}?
+                    <button className="pill pill-sm" onClick={clearAll}>Yes, delete</button>
+                    <button className="pill pill-sm" onClick={() => setConfirmClear(false)}>Cancel</button>
+                  </span>
+                ) : <button className="pill pill-sm" onClick={() => setConfirmClear(true)}>Clear all</button>)}
+              </div>
+              <p className="mt-2 text-sm opacity-70">Saved in this browser only. No account needed, and nothing is sent to a server.</p>
+              {!storageOk && <p role="alert" className="mt-3 rounded-xl bg-[#fbefd8] p-3 text-sm">This browser blocked saving, so history will disappear when you close the page. The tool still works.</p>}
+              <ul className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {history.map((h) => {
+                  const c = (s: Status) => h.res.items.filter((i) => i.status === s).length
+                  return (
+                    <li key={h.id} className={`flex flex-col rounded-[24px] bg-white p-5 shadow-[0_14px_36px_-18px_rgba(42,15,13,.3)] ${h.id === currentId ? 'ring-2 ring-brick' : ''}`}>
+                      {renaming === h.id ? (
+                        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); saveRename(h.id) }}>
+                          <input autoFocus aria-label="Brief name" maxLength={80} value={renameVal} onChange={(e) => setRenameVal(e.target.value)}
+                            className="min-w-0 flex-1 rounded-lg border border-ink/15 bg-cream2 px-3 py-1.5 text-sm" />
+                          <button type="submit" className="pill pill-sm">Save</button>
+                        </form>
+                      ) : <h3 className="text-[18px] leading-snug">{h.title}</h3>}
+                      <p className="mt-1 text-xs opacity-60">{fmtDate(h.savedAt)}</p>
+                      <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
+                        <span className="text-leaf">{c('confirmed')} confirmed</span>
+                        <span className="text-honey">{c('unclear')} unclear</span>
+                        <span className="text-brick">{c('missing')} missing</span>
+                      </p>
+                      <div className="mt-4 flex flex-wrap items-center gap-2">
+                        <button className="pill pill-sm pill-fill" onClick={() => openSaved(h)}>Open</button>
+                        <button className="pill pill-sm" onClick={() => { setRenaming(h.id); setRenameVal(h.title) }}>Rename</button>
+                        {confirmDel === h.id ? (<>
+                          <button className="pill pill-sm" onClick={() => removeSaved(h.id)}>Yes, delete</button>
+                          <button className="pill pill-sm" onClick={() => setConfirmDel(null)}>Cancel</button>
+                        </>) : <button className="pill pill-sm" onClick={() => setConfirmDel(h.id)}>Delete</button>}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
             </div>
           )}
         </div>
