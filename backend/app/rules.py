@@ -7,7 +7,7 @@ VAGUE = {
     r"simple": ("'Simple' can mean few pages or minimal design.", "What does 'simple' mean here: pages, features or visuals?", "Low"),
     r"attractive|beautiful|nice|clean|professional|premium|creative|stylish|fresh|pop|trendy|sleek|minimal|elegant|catchy|engaging|eye-catching": (
         "Visual taste is subjective.", "Which colours, style or reference sites do you like?", "Medium"),
-    r"asap|urgent(?:ly)?|quickly|soon|right away|immediately|before (?:diwali|christmas|eid|holi|new year|summer|winter|the festival)|end of (?:the )?(?:week|month|year)|sometime": (
+    r"asap|urgent(?:ly)?|quickly|soon|jaldi(?: se)?|jald se jald|turant|foran|right away|immediately|before (?:diwali|christmas|eid|holi|new year|summer|winter|the festival)|end of (?:the )?(?:week|month|year)|sometime": (
         "No exact deadline is given.", "What is the exact delivery date?", "High"),
     r"user[- ]friendly|easy to use|intuitive|seamless|fast|quick to load|cheap|affordable|scalable|robust|secure": (
         "This is a quality with no measurable target.", "How would you measure this?", "Low"),
@@ -35,7 +35,7 @@ PAGES_RE = re.compile(r"(?:\b(?:%s)\b(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*)?)+
 # (topic, label, mentioned-regex, question, priority, why)
 MISSING = [
     ("deadline", "Exact deadline", r"deadline|by\s+\w+\s+\d|before\s+\w+|by\s+(?:end|the end)|launch\s+(?:on|by|before)|\d+\s*(?:days?|weeks?|months?)|tomorrow|next week|"
-     r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|asap|urgent|quickly|soon",
+     r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|asap|urgent|quickly|soon|jaldi|jald se jald|turant|foran",
      "What is the exact delivery date?", "High", "Without a date the schedule cannot be planned."),
     ("budget", "Budget", r"budget|\$|rs\.?\s*\d|inr|usd|\u20b9|price|cost|\d+\s*(?:k|lakh)\b",
      "What is your budget range?", "High", "Budget decides scope and approach."),
