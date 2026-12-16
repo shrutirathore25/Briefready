@@ -1,6 +1,7 @@
-import re
+﻿import re
 
 from . import config
+from .confidence import score
 from .evidence import locate
 from .llm import ask_llm
 from .rules import (MISSING_BY_TYPE, TOPIC_WORDS, detect_type, find_features,
@@ -112,6 +113,12 @@ async def analyze(text: str) -> AnalyzeResponse:
             continue
         add("missing", label, why=m.why, question=m.question, priority="Medium", source="ai")
         extras += 1
+
+    rule_spans = [(s, e) for s, e, *_ in find_features(text)] + vague_spans
+    for it in items:
+        agrees = bool(it.span) and any(_overlap((it.span.start, it.span.end), r) for r in rule_spans)
+        it.confidence = score(it.status, it.source, rule_agrees=agrees,
+                              project_rule=(project_type != "general"))
 
     return build(text, project_type, mode, notes, items)
 

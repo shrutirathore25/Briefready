@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional
+﻿from typing import List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 Status = Literal["confirmed", "unclear", "missing"]
@@ -54,6 +54,7 @@ class Item(BaseModel):
     question: Optional[str] = None
     priority: str = "Medium"
     source: str = "ai"
+    confidence: int = 70
 
 
 class CheckItem(BaseModel):
