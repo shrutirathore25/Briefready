@@ -1,4 +1,4 @@
-﻿import re
+import re
 
 from . import config
 from .confidence import score
@@ -29,6 +29,37 @@ def _is_just_vague(text, span, vague_spans):
         for k in range(max(vs, span[0]), min(ve, span[1])):
             rest[k - span[0]] = " "
     return len(re.findall(r"[A-Za-z0-9\u0900-\u097F]+", "".join(rest))) <= 2
+
+
+NEG = (r"(?:do(?:n't| not)|dont)\s+(?:need|want|require)|\bno need\b|\bno\b|\bnot (?:needed|required)\b"
+       r"|\bwithout\b|\bneed not\b")
+HEDGE = r"\b(?:maybe|perhaps|possibly|might|not sure|if possible|if time|someday|in the future|later|optional)\b"
+
+
+def _context(text, start, end):
+    """'negated', 'hedged' or None, judged from the words around a feature in the same clause."""
+    s = max(text.rfind(c, 0, start) for c in ".!?;\n") + 1
+    before = text[s:start].replace("\u2019", "'")
+    before = re.split(r"\bbut\b|\bhowever\b|\bexcept\b|,\s*(?:i|we)\s", before, flags=re.I)[-1]
+    after = re.split(r"[.!?;\n]", text[end:end + 40])[0].replace("\u2019", "'")
+    if re.search(NEG, before, re.I):
+        return "negated"
+    if re.search(HEDGE, before, re.I) or re.search(r"not sure|maybe|perhaps", after, re.I):
+        return "hedged"
+    return None
+
+
+def _guarded_add(add, notes, text, status, label, sp, source, **kw):
+    """Add a feature as confirmed unless the client negated or hedged it."""
+    ctx = _context(text, sp[0], sp[1])
+    if ctx == "negated":
+        notes.append('Not confirmed: "%s" (the client said they do not need it).' % text[sp[0]:sp[1]])
+    elif ctx == "hedged":
+        add("unclear", label + " (client unsure)", sp,
+            why="The client sounded unsure about this.",
+            question="Do you want %s, or not?" % label.lower(), priority="Medium", source="rule")
+    else:
+        add(status, label, sp, source=source, **kw)
 
 
 async def analyze(text: str) -> AnalyzeResponse:
@@ -75,7 +106,7 @@ async def analyze(text: str) -> AnalyzeResponse:
                     st == "unclear" and _overlap(sp, usp) for st, usp in taken):
                 notes.append("Moved vague wording to Unclear: " + r.text[:60])
             else:
-                add("confirmed", r.text, sp, source="ai", priority="Medium")
+                _guarded_add(add, notes, text, "confirmed", r.text, sp, "ai", priority="Medium")
         ai_missing = list(proposal.missing)
 
     # 2) Rules: vague words are ALWAYS flagged unclear
@@ -89,7 +120,7 @@ async def analyze(text: str) -> AnalyzeResponse:
     for s, e, matched, label in find_features(text):
         if any(_overlap((s, e), sp) for st, sp in taken):
             continue
-        add("confirmed", label, (s, e), source="rule")
+        _guarded_add(add, notes, text, "confirmed", label, (s, e), "rule")
 
     # 4) Missing decisions: the checklist for THIS project type, minus anything the client mentioned
     checks = MISSING_BY_TYPE.get(project_type, MISSING_BY_TYPE["general"])

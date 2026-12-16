@@ -11,7 +11,7 @@ def hit(items, status, key):
 
 found = wanted = 0
 per = {"confirmed": [0, 0], "unclear": [0, 0], "missing": [0, 0]}
-unsupported = total = wrong_missing = 0
+unsupported = total = wrong_missing = wrong_confirmed = 0
 problems = []
 
 for c in cases:
@@ -31,6 +31,10 @@ for c in cases:
                 found += 1; per[status][0] += 1
             else:
                 problems.append((c["id"], "MISSED", status, key))
+    for key in c.get("not_confirmed", []):
+        if hit(r.items, "confirmed", key):
+            wrong_confirmed += 1
+            problems.append((c["id"], "WRONG: confirmed but client did not ask for it", "confirmed", key))
     for key in c.get("not_missing", []):
         if hit(r.items, "missing", key):
             wrong_missing += 1
@@ -42,5 +46,6 @@ for s, (a, b) in per.items():
     print("  %-9s %d/%d" % (s, a, b))
 print("unsupported evidence: %d of %d items (must be 0)" % (unsupported, total))
 print("stated-but-reported-missing: %d" % wrong_missing)
+print("wrongly-confirmed: %d" % wrong_confirmed)
 for p in problems: print(p)
 sys.exit(1 if unsupported else 0)
