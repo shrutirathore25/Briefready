@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from 'react'
 const API: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
 type Status = 'confirmed' | 'unclear' | 'missing'
+const band = (n = 0) => (n >= 80 ? 'High' : n >= 60 ? 'Medium' : 'Low')
 interface Item {
   id: string; status: Status; label: string; evidence?: string | null
   span?: { start: number; end: number } | null; why?: string | null
-  question?: string | null; priority: string
+  question?: string | null; priority: string; confidence?: number
 }
 interface Check { text: string; done: boolean; tbc: boolean }
 interface Question { priority: string; text: string }
@@ -348,7 +349,7 @@ export default function App() {
                         <ul className="mt-2 space-y-2 text-[15px]">
                           {list.map((i) => (
                             <li key={i.id}>
-                              <b>{i.label}</b>
+                              <b>{i.label}</b>{i.confidence != null && <span className="ml-2 rounded-full border border-current/30 px-2 py-0.5 align-middle text-[11px] font-semibold opacity-80" title="How well the evidence supports this item (not a probability)">{band(i.confidence)} {i.confidence}</span>}
                               {i.evidence && <span className="opacity-70"> – “{i.evidence}”</span>}
                               {g.key !== 'confirmed' && i.why && <div className="text-xs opacity-60">{i.why}</div>}
                             </li>
