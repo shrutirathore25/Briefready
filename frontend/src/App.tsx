@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { appendClarified, applyReply, makeClarifyToken } from './lib/clarify'
 import { copyText } from './lib/copy'
 import { MAX_LINK_CHARS } from './lib/share'
+import { addVersion, statusChanges, type VItem, type Version } from './lib/versions'
+import { diffLines, diffStats } from './lib/diff'
 
 const API: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
@@ -22,9 +24,11 @@ interface Result {
 interface Saved {
   id: string; title: string; savedAt: number; text: string
   res: Result; brief: string; checks: Check[]; qText: string
+  versions?: Version[]
 }
 
 const HISTORY_KEY = 'briefready.history.v1'
+const CURRENT_KEY = 'briefready.current.v1'
 const HISTORY_MAX = 20
 
 function loadHistory(): Saved[] {
@@ -137,6 +141,10 @@ export default function App() {
   const [confirmDel, setConfirmDel] = useState<string | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
   const [storageOk, setStorageOk] = useState(true)
+  const [cmpA, setCmpA] = useState('')
+  const [cmpB, setCmpB] = useState('')
+  const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
+  const [verMsg, setVerMsg] = useState('')
   const resultRef = useRef<HTMLDivElement>(null)
 
   // nav colour follows whichever section sits under the bar
@@ -159,6 +167,24 @@ export default function App() {
   useEffect(() => {
     try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); setStorageOk(true) } catch { setStorageOk(false) }
   }, [history])
+
+  // remember which brief is open, so a refresh brings it back
+  const [startId] = useState<string | null>(() => {
+    try { return localStorage.getItem(CURRENT_KEY) } catch { return null }
+  })
+  useEffect(() => {
+    if (!startId) return
+    const h = history.find((x) => x.id === startId)
+    if (h) {
+      setText(h.text); setRes(h.res); setBrief(h.brief); setChecks(h.checks); setQText(h.qText)
+      setCurrentId(h.id)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    if (!currentId) return
+    try { localStorage.setItem(CURRENT_KEY, currentId) } catch { /* storage blocked: skip */ }
+  }, [currentId])
 
   // edits to the open brief are saved back to its history entry
   useEffect(() => {
@@ -212,7 +238,7 @@ export default function App() {
         else newChecks.push(entry)
       }
       setRes(newRes); setBrief(newBrief); setChecks(newChecks)
-      if (currentId) setHistory((h) => h.map((x) => (x.id === currentId ? { ...x, res: newRes, brief: newBrief, checks: newChecks } : x)))
+      if (currentId) setHistory((h) => h.map((x) => (x.id === currentId ? { ...x, res: newRes, brief: newBrief, checks: newChecks, versions: addVersion(x.versions, 'Client answers added', newBrief, newRes.items, newChecks) } : x)))
       setReplyCode('')
       setReplyMsg(`${out.upgraded.length} item(s) confirmed from the client's answers.` + (out.skipped ? ` ${out.skipped} answer(s) were too vague to confirm.` : ''))
     } catch {
@@ -243,7 +269,8 @@ export default function App() {
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
       setCurrentId(id)
       setHistory((h) => [{ id, title: makeTitle(text), savedAt: Date.now(), text, res: data,
-        brief: data.brief_markdown, checks: data.checklist, qText: q }, ...h].slice(0, HISTORY_MAX))
+        brief: data.brief_markdown, checks: data.checklist, qText: q,
+        versions: addVersion(undefined, 'Analysed', data.brief_markdown, data.items, data.checklist) }, ...h].slice(0, HISTORY_MAX))
       setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
     } catch (e) {
       setError(e instanceof Error && e.name !== 'AbortError' ? e.message
@@ -267,10 +294,55 @@ export default function App() {
   }
   function removeSaved(id: string) {
     setHistory((h) => h.filter((x) => x.id !== id))
-    if (id === currentId) setCurrentId(null)
+    if (id === currentId) { setCurrentId(null); try { localStorage.removeItem(CURRENT_KEY) } catch { /* ignore */ } }
     setConfirmDel(null)
   }
-  function clearAll() { setHistory([]); setCurrentId(null); setConfirmClear(false) }
+  function clearAll() {
+    setHistory([]); setCurrentId(null); setConfirmClear(false)
+    try { localStorage.removeItem(CURRENT_KEY) } catch { /* ignore */ }
+  }
+
+  const curSaved = history.find((h) => h.id === currentId)
+  const versions: Version[] = curSaved?.versions ?? []
+  const sideOf = (id: string): { brief: string; items: VItem[] } | null => {
+    if (id === 'now') return res ? { brief, items: res.items } : null
+    const v = versions.find((x) => x.id === id)
+    return v ? { brief: v.brief, items: v.items } : null
+  }
+  const aId = versions.some((v) => v.id === cmpA) ? cmpA : (versions[1]?.id ?? versions[0]?.id ?? '')
+  const bId = cmpB === 'now' || versions.some((v) => v.id === cmpB) ? cmpB : 'now'
+  const sideA = sideOf(aId)
+  const sideB = sideOf(bId)
+  const cmp = sideA && sideB ? { lines: diffLines(sideA.brief, sideB.brief), changes: statusChanges(sideA.items, sideB.items) } : null
+  const cmpStats = cmp ? diffStats(cmp.lines) : null
+  const verOptions = (
+    <>
+      <option value="now">Now (open brief)</option>
+      {versions.map((v) => <option key={v.id} value={v.id}>{v.label} - {new Date(v.at).toLocaleString()}</option>)}
+    </>
+  )
+
+  function saveVersion() {
+    if (!curSaved || !res) return
+    const next = addVersion(curSaved.versions, 'Saved by you', brief, res.items, checks)
+    if (next === curSaved.versions) { setVerMsg('Nothing has changed since the last version.'); return }
+    setHistory((h) => h.map((x) => (x.id === curSaved.id ? { ...x, versions: next } : x)))
+    setVerMsg('Version saved.')
+  }
+
+  function restoreVersion(v: Version) {
+    if (!curSaved || !res) return
+    const byId = new Map(v.items.map((i) => [i.id, i]))
+    const items = res.items.map((it) => { const o = byId.get(it.id); return o ? { ...it, ...o } : it })
+    const newRes = { ...res, items }
+    const checksNow = v.checks ?? checks
+    let vs = addVersion(curSaved.versions, 'Before restore', brief, res.items, checks)
+    vs = addVersion(vs, `Restored: ${v.label}`, v.brief, items, checksNow)
+    setRes(newRes); setBrief(v.brief); setChecks(checksNow)
+    setHistory((h) => h.map((x) => (x.id === curSaved.id ? { ...x, res: newRes, brief: v.brief, checks: checksNow, versions: vs } : x)))
+    setConfirmRestore(null)
+    setVerMsg('Restored. Your earlier text was kept as "Before restore".')
+  }
 
   const checklistText = checks.map((c) => `${c.done ? '[x]' : '[ ]'} ${c.text}`).join('\n')
   const nonLatin = /[^\u0000-\u00FF\u2018-\u201D\u2013\u2014\u2022\u2026]/.test(brief)
@@ -502,6 +574,71 @@ export default function App() {
                   </>)}
                 </section>
               </div>
+
+              {curSaved && (
+                <section aria-labelledby="ver-h" className="mt-8 rounded-[24px] bg-white p-6 shadow-[0_14px_36px_-18px_rgba(42,15,13,.3)]">
+                  <h3 id="ver-h" className="text-[22px]">Version history</h3>
+                  <p className="mt-1 text-sm opacity-70">A version is saved after Analyze and after a client reply. Versions stay in this browser (latest 20).</p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button className="pill pill-sm pill-fill" onClick={saveVersion}>Save version</button>
+                    {verMsg && <span role="status" className="text-sm opacity-80">{verMsg}</span>}
+                  </div>
+                  {versions.length === 0 ? (
+                    <p className="mt-4 text-sm opacity-70">No versions yet. Click Save version to keep this state.</p>
+                  ) : (
+                    <ul className="mt-4 divide-y divide-ink/10">
+                      {versions.map((v) => (
+                        <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                          <span><b>{v.label}</b> <span className="opacity-70">{new Date(v.at).toLocaleString()}</span></span>
+                          {confirmRestore === v.id ? (
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span>Replace the open brief with this version? Your current text is kept as a version first.</span>
+                              <button className="pill pill-sm pill-fill" onClick={() => restoreVersion(v)}>Yes, restore</button>
+                              <button className="pill pill-sm" onClick={() => setConfirmRestore(null)}>Cancel</button>
+                            </span>
+                          ) : (
+                            <span className="flex gap-2">
+                              <button className="pill pill-sm" onClick={() => { setCmpA(v.id); setCmpB('now'); setVerMsg('') }}>Compare with now</button>
+                              <button className="pill pill-sm" onClick={() => setConfirmRestore(v.id)}>Restore</button>
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {versions.length > 0 && (
+                    <div className="mt-5">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="text-sm font-semibold">Compare A
+                          <select className="mt-1 w-full rounded-xl border border-ink/15 bg-cream2 px-3 py-2 text-sm font-normal" value={aId} onChange={(e) => setCmpA(e.target.value)}>{verOptions}</select>
+                        </label>
+                        <label className="text-sm font-semibold">with B
+                          <select className="mt-1 w-full rounded-xl border border-ink/15 bg-cream2 px-3 py-2 text-sm font-normal" value={bId} onChange={(e) => setCmpB(e.target.value)}>{verOptions}</select>
+                        </label>
+                      </div>
+                      {cmp && cmpStats && (
+                        <div className="mt-4">
+                          <p role="status" className="text-sm font-semibold">
+                            {cmpStats.added === 0 && cmpStats.removed === 0 ? 'These two are identical.' : `${cmpStats.added} line(s) added, ${cmpStats.removed} removed`}
+                          </p>
+                          {cmp.changes.length > 0 && (
+                            <ul className="mt-2 list-disc pl-5 text-sm">
+                              {cmp.changes.map((c, k) => <li key={k}><b>{c.label}</b>: {c.from} -&gt; {c.to}</li>)}
+                            </ul>
+                          )}
+                          <div className="mt-3 max-h-80 overflow-auto rounded-2xl border border-ink/15 bg-cream2 p-3 font-mono text-xs">
+                            {cmp.lines.map((l, k) => (
+                              <div key={k} className={`whitespace-pre-wrap ${l.t === 'add' ? 'bg-green-100 text-green-900' : l.t === 'del' ? 'bg-red-100 text-red-900' : 'opacity-70'}`}>
+                                {l.t === 'add' ? '+ ' : l.t === 'del' ? '- ' : '  '}{l.s}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
             </div>
           )}
 
