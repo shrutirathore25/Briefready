@@ -4,6 +4,7 @@ import { copyText } from './lib/copy'
 import { MAX_LINK_CHARS } from './lib/share'
 import { addVersion, statusChanges, type VItem, type Version } from './lib/versions'
 import { diffLines, diffStats } from './lib/diff'
+import { makeShareUrl } from './lib/shareBrief'
 
 const API: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
@@ -145,6 +146,7 @@ export default function App() {
   const [cmpB, setCmpB] = useState('')
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
   const [verMsg, setVerMsg] = useState('')
+  const [shareMsg, setShareMsg] = useState('')
   const resultRef = useRef<HTMLDivElement>(null)
 
   // nav colour follows whichever section sits under the bar
@@ -321,6 +323,22 @@ export default function App() {
       {versions.map((v) => <option key={v.id} value={v.id}>{v.label} - {new Date(v.at).toLocaleString()}</option>)}
     </>
   )
+
+  async function createShareLink() {
+    if (!res) return
+    setShareMsg('')
+    try {
+      const url = await makeShareUrl({
+        title: makeTitle(res.original), brief,
+        counts: { confirmed: count('confirmed'), unclear: count('unclear'), missing: count('missing') },
+      })
+      if (!url) { setShareMsg('This brief is too long for a link. Use Download instead.'); return }
+      await copyText(url)
+      setShareMsg('Read-only link copied. It contains the brief itself, so anyone with the link can read it and it cannot be revoked.')
+    } catch {
+      setShareMsg('Could not create the link. Use Download instead.')
+    }
+  }
 
   function saveVersion() {
     if (!curSaved || !res) return
@@ -550,6 +568,8 @@ export default function App() {
                       }}>Download .md</button>
                       <button className="pill pill-sm" disabled={!!exporting} onClick={() => exportAs('docx')}>{exporting === 'docx' ? 'Preparing...' : 'Download .docx'}</button>
                       <button className="pill pill-sm" disabled={!!exporting} onClick={() => exportAs('pdf')}>{exporting === 'pdf' ? 'Preparing...' : 'Download .pdf'}</button>
+                      <button className="pill pill-sm" onClick={createShareLink}>Copy share link</button>
+                      {shareMsg && <span role="status" className="basis-full text-xs opacity-80">{shareMsg}</span>}
                       {exportMsg && <span role="alert" className="basis-full text-sm text-[#8e2a2c]">{exportMsg}</span>}
                       {nonLatin && <span className="basis-full text-xs opacity-70">The PDF cannot draw non-English letters (they show as ?). Use .docx for those.</span>}
                     </div>

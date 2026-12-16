@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
 import { ClarifyPage } from './ClarifyPage'
+import { SharedBrief } from './SharedBrief'
 import { ErrorBoundary } from './ErrorBoundary'
 
 function Root() {
@@ -14,6 +15,8 @@ function Root() {
   }, [])
   const m = hash.match(/^#\/clarify\/(.+)$/)
   if (m) return <ClarifyPage key={m[1]} token={m[1]} />
+  const sh = hash.match(/^#\/share\/(.+)$/)
+  if (sh) return <SharedBrief key={sh[1]} token={sh[1]} />
   return <App />
 }
 
