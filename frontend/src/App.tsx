@@ -116,6 +116,8 @@ export default function App() {
   const [error, setError] = useState('')
   const [res, setRes] = useState<Result | null>(null)
   const [brief, setBrief] = useState('')
+  const [exporting, setExporting] = useState('')
+  const [exportMsg, setExportMsg] = useState('')
   const [checks, setChecks] = useState<Check[]>([])
   const [qText, setQText] = useState('')
   const [tab, setTab] = useState<'brief' | 'checklist' | 'questions'>('brief')
@@ -212,6 +214,18 @@ export default function App() {
   function clearAll() { setHistory([]); setCurrentId(null); setConfirmClear(false) }
 
   const checklistText = checks.map((c) => `${c.done ? '[x]' : '[ ]'} ${c.text}`).join('\n')
+  const nonLatin = /[^\u0000-\u00FF\u2018-\u201D\u2013\u2014\u2022\u2026]/.test(brief)
+  async function exportAs(kind: 'docx' | 'pdf') {
+    if (exporting) return
+    setExporting(kind); setExportMsg('')
+    try {
+      const m = await import('./lib/exports')
+      const blob = kind === 'docx' ? await m.makeDocx(brief) : await m.makePdf(brief)
+      m.downloadBlob(blob, `${m.fileSafe('project-brief')}.${kind}`)
+    } catch {
+      setExportMsg('Export failed. Use Copy brief or Download .md instead.')
+    } finally { setExporting('') }
+  }
   const count = (s: Status) => res?.items.filter((i) => i.status === s).length ?? 0
   const theme = SECTIONS[active].theme
 
@@ -378,6 +392,10 @@ export default function App() {
                         a.href = URL.createObjectURL(new Blob([brief], { type: 'text/markdown' }))
                         a.download = 'project-brief.md'; a.click()
                       }}>Download .md</button>
+                      <button className="pill pill-sm" disabled={!!exporting} onClick={() => exportAs('docx')}>{exporting === 'docx' ? 'Preparing?' : 'Download .docx'}</button>
+                      <button className="pill pill-sm" disabled={!!exporting} onClick={() => exportAs('pdf')}>{exporting === 'pdf' ? 'Preparing?' : 'Download .pdf'}</button>
+                      {exportMsg && <span role="alert" className="basis-full text-sm text-[#8e2a2c]">{exportMsg}</span>}
+                      {nonLatin && <span className="basis-full text-xs opacity-70">The PDF cannot draw non-English letters (they show as ?). Use .docx for those.</span>}
                     </div>
                   </>)}
                   {tab === 'checklist' && (<>
