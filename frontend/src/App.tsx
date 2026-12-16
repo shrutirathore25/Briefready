@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { appendClarified, applyReply, makeClarifyToken } from './lib/clarify'
+import { copyText } from './lib/copy'
+import { MAX_LINK_CHARS } from './lib/share'
 
 const API: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
@@ -7,7 +10,7 @@ const band = (n = 0) => (n >= 80 ? 'High' : n >= 60 ? 'Medium' : 'Low')
 interface Item {
   id: string; status: Status; label: string; evidence?: string | null
   span?: { start: number; end: number } | null; why?: string | null
-  question?: string | null; priority: string; confidence?: number
+  question?: string | null; priority: string; confidence?: number; source?: string
 }
 interface Check { text: string; done: boolean; tbc: boolean }
 interface Question { priority: string; text: string }
@@ -118,6 +121,11 @@ export default function App() {
   const [brief, setBrief] = useState('')
   const [exporting, setExporting] = useState('')
   const [exportMsg, setExportMsg] = useState('')
+  const [clarifyLink, setClarifyLink] = useState('')
+  const [clarifyMsg, setClarifyMsg] = useState('')
+  const [replyCode, setReplyCode] = useState('')
+  const [replyMsg, setReplyMsg] = useState('')
+  const [replyBusy, setReplyBusy] = useState(false)
   const [checks, setChecks] = useState<Check[]>([])
   const [qText, setQText] = useState('')
   const [tab, setTab] = useState<'brief' | 'checklist' | 'questions'>('brief')
@@ -160,6 +168,57 @@ export default function App() {
     }, 600)
     return () => clearTimeout(t)
   }, [brief, checks, qText, currentId])
+
+  async function createClarifyLink() {
+    if (!res) return
+    setClarifyMsg(''); setClarifyLink('')
+    if (res.items.every((i) => i.status === 'confirmed')) {
+      setClarifyMsg('Everything is already confirmed. There is nothing to ask.')
+      return
+    }
+    try {
+      const token = await makeClarifyToken(res.original, makeTitle(res.original), res.items)
+      const url = `${window.location.origin}${window.location.pathname}#/clarify/${token}`
+      if (url.length > MAX_LINK_CHARS) {
+        setClarifyMsg('This brief is too long for a link. Use the Questions tab and copy the questions instead.')
+        return
+      }
+      setClarifyLink(url)
+      await copyText(url)
+      setClarifyMsg('Link copied. Send it to your client.')
+    } catch {
+      setClarifyMsg('Could not create the link. Use the Questions tab and copy the questions instead.')
+    }
+  }
+
+  async function applyClientReply() {
+    if (!res || replyBusy) return
+    const code = replyCode.replace(/\s+/g, '')
+    if (!code) { setReplyMsg('Paste the reply code first.'); return }
+    setReplyBusy(true); setReplyMsg('')
+    try {
+      const out = await applyReply(code, res.original, res.items)
+      if (!out.ok) { setReplyMsg(out.error); return }
+      if (out.upgraded.length === 0) { setReplyMsg('No new answers in this reply, so nothing changed.'); return }
+      const nClient = out.items.filter((i) => i.source === 'client_answer').length
+      const newRes = { ...res, items: out.items, notes: [`Updated with the client's answers (${nClient} item(s) confirmed by the client).`] }
+      const newBrief = appendClarified(brief, out.upgraded)
+      const newChecks = [...checks]
+      for (const u of out.upgraded) {
+        const old = res.items.find((i) => i.id === u.id)
+        const at = old ? newChecks.findIndex((c) => c.text === old.label + ': To be confirmed' || (old.source === 'client_answer' && c.text === old.label)) : -1
+        const entry = { text: u.label, done: false, tbc: false }
+        if (at >= 0) newChecks[at] = entry
+        else newChecks.push(entry)
+      }
+      setRes(newRes); setBrief(newBrief); setChecks(newChecks)
+      if (currentId) setHistory((h) => h.map((x) => (x.id === currentId ? { ...x, res: newRes, brief: newBrief, checks: newChecks } : x)))
+      setReplyCode('')
+      setReplyMsg(`${out.upgraded.length} item(s) confirmed from the client's answers.` + (out.skipped ? ` ${out.skipped} answer(s) were too vague to confirm.` : ''))
+    } catch {
+      setReplyMsg('Something went wrong reading that reply. Ask the client to copy it again.')
+    } finally { setReplyBusy(false) }
+  }
 
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
 
@@ -347,6 +406,31 @@ export default function App() {
                 </p>
               )}
 
+              <section aria-labelledby="ask-h" className="mt-8 rounded-[24px] bg-white p-6 shadow-[0_14px_36px_-18px_rgba(42,15,13,.3)]">
+                <h3 id="ask-h" className="text-[22px]">Ask the client</h3>
+                <p className="mt-1 text-sm opacity-70">
+                  Send a link with your open questions. The client answers on a page, with no sign-in. Paste their reply code below and the answered items become Confirmed.
+                </p>
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <button className="pill pill-sm pill-fill" onClick={createClarifyLink}>Create client link</button>
+                  {clarifyMsg && <span role="status" className="text-sm opacity-80">{clarifyMsg}</span>}
+                </div>
+                {clarifyLink && (
+                  <input readOnly aria-label="Client link" value={clarifyLink} onFocus={(e) => e.currentTarget.select()}
+                    className="mt-3 w-full rounded-xl border border-ink/15 bg-cream2 px-3 py-2 font-mono text-xs" />
+                )}
+                <label htmlFor="reply-code" className="mt-5 block text-sm font-semibold">Reply code from the client</label>
+                <textarea id="reply-code" rows={2} value={replyCode} onChange={(e) => { setReplyCode(e.target.value); setReplyMsg('') }}
+                  placeholder="Paste the code the client sent back"
+                  className="mt-1 w-full resize-none rounded-xl border border-ink/15 bg-cream2 px-3 py-2 font-mono text-xs outline-none focus:border-[#8e2a2c]" />
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button className="pill pill-sm" disabled={replyBusy || !replyCode.trim()} onClick={applyClientReply}>
+                    {replyBusy ? 'Reading...' : 'Add client reply'}
+                  </button>
+                  {replyMsg && <span role="status" className="text-sm opacity-80">{replyMsg}</span>}
+                </div>
+              </section>
+
               <div className="mt-8 grid gap-6 lg:grid-cols-3">
                 <section className="rounded-[24px] bg-white p-6 shadow-[0_14px_36px_-18px_rgba(42,15,13,.3)]">
                   <h3 className="mb-3 text-[22px]">The client’s words</h3>
@@ -392,8 +476,8 @@ export default function App() {
                         a.href = URL.createObjectURL(new Blob([brief], { type: 'text/markdown' }))
                         a.download = 'project-brief.md'; a.click()
                       }}>Download .md</button>
-                      <button className="pill pill-sm" disabled={!!exporting} onClick={() => exportAs('docx')}>{exporting === 'docx' ? 'Preparing?' : 'Download .docx'}</button>
-                      <button className="pill pill-sm" disabled={!!exporting} onClick={() => exportAs('pdf')}>{exporting === 'pdf' ? 'Preparing?' : 'Download .pdf'}</button>
+                      <button className="pill pill-sm" disabled={!!exporting} onClick={() => exportAs('docx')}>{exporting === 'docx' ? 'Preparing...' : 'Download .docx'}</button>
+                      <button className="pill pill-sm" disabled={!!exporting} onClick={() => exportAs('pdf')}>{exporting === 'pdf' ? 'Preparing...' : 'Download .pdf'}</button>
                       {exportMsg && <span role="alert" className="basis-full text-sm text-[#8e2a2c]">{exportMsg}</span>}
                       {nonLatin && <span className="basis-full text-xs opacity-70">The PDF cannot draw non-English letters (they show as ?). Use .docx for those.</span>}
                     </div>

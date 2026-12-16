@@ -70,19 +70,24 @@ export async function applyReply<T extends BaseItem>(code: string, original: str
   let skipped = 0
   const next = items.map((it) => {
     const ans = typeof d.a[it.id] === 'string' ? d.a[it.id].trim() : ''
-    if (!ans || NON_ANSWER.test(ans) || it.status === 'confirmed') {
+    const fromClient = it.source === 'client_answer'
+    if (!ans || NON_ANSWER.test(ans) || (it.status === 'confirmed' && !fromClient)) {
       if (ans) skipped++
       return it
     }
+    if (fromClient && it.evidence === ans) return it
+    const base = fromClient && it.evidence && it.label.endsWith(': ' + it.evidence)
+      ? it.label.slice(0, -(it.evidence.length + 2))
+      : it.label
     const done = {
       ...it,
       status: 'confirmed' as const,
-      label: `${it.label}: ${ans}`,
+      label: base,
       evidence: ans,
       span: null,
       source: 'client_answer',
       confidence: 95,
-      why: `Clarified by the client (was ${it.status})`,
+      why: fromClient ? 'Updated by the client' : `Clarified by the client (was ${it.status})`,
     }
     upgraded.push(done)
     return done
