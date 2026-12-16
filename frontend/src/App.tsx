@@ -385,7 +385,7 @@ export default function App() {
                   {tab === 'brief' && (<>
                     <textarea className="h-96 w-full resize-none rounded-2xl border border-ink/15 bg-cream2 p-3 font-mono text-[13px]"
                       value={brief} onChange={(e) => setBrief(e.target.value)} />
-                    <div className="mt-3 flex gap-2">
+                    <div className="mt-3 flex gap-2 flex-wrap">
                       <CopyBtn text={brief} label="Copy brief" />
                       <button className="pill pill-sm" onClick={() => {
                         const a = document.createElement('a')
