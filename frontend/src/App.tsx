@@ -43,9 +43,22 @@ function loadHistory(): Saved[] {
   } catch { return [] }
 }
 
+function postAnalyze(url: string, text: string, signal: AbortSignal): Promise<Response> {
+  const go = () => fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }), signal,
+  })
+  // one automatic retry if the server could not be reached (for example a cold start)
+  return go().catch(async (e) => {
+    if (signal.aborted) throw e
+    await new Promise((r) => setTimeout(r, 3000))
+    return go()
+  })
+}
+
 function makeTitle(t: string) {
   const one = t.replace(/\s+/g, ' ').trim()
-  return one.length > 50 ? one.slice(0, 50).trimEnd() + '…' : one
+  return one.length > 50 ? one.slice(0, 50).trimEnd().replace(/[.,;:!?-]+$/, '') + '…' : one
 }
 
 function fmtDate(ms: number) {
@@ -121,6 +134,8 @@ const Dash = ({ on }: { on: number }) => (
 export default function App() {
   const [text, setText] = useState('')
   const [loading, setLoading] = useState(false)
+  const [slow, setSlow] = useState(false)
+  const runBusy = useRef(false)
   const [error, setError] = useState('')
   const [res, setRes] = useState<Result | null>(null)
   const [brief, setBrief] = useState('')
@@ -253,14 +268,14 @@ export default function App() {
   function useExample(n: number) { setText(EXAMPLES[n]); setError('') }
 
   async function run() {
-    setError(''); setLoading(true)
+    if (runBusy.current) return
+    runBusy.current = true
+    setError(''); setLoading(true); setSlow(false)
+    const slowT = setTimeout(() => setSlow(true), 5000)
     try {
       const ctrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(), 70000)
-      const r = await fetch(`${API}/api/analyze`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }), signal: ctrl.signal,
-      })
+      const r = await postAnalyze(`${API}/api/analyze`, text, ctrl.signal)
       clearTimeout(timer)
       if (!r.ok) throw new Error(r.status === 422 ? 'Paste a request of 15 to 2000 characters.' : 'The server hit an error. Try again.')
       const data: Result = await r.json()
@@ -275,9 +290,10 @@ export default function App() {
         versions: addVersion(undefined, 'Analysed', data.brief_markdown, data.items, data.checklist) }, ...h].slice(0, HISTORY_MAX))
       setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
     } catch (e) {
-      setError(e instanceof Error && e.name !== 'AbortError' ? e.message
-        : 'The server is waking up. Wait 30 seconds, then click Analyze again.')
-    } finally { setLoading(false) }
+      setError(e instanceof TypeError ? 'Cannot reach the server. Check your connection, then click Analyze again.'
+        : e instanceof Error && e.name !== 'AbortError' ? e.message
+        : 'The server is taking too long. Wait 30 seconds, then click Analyze again.')
+    } finally { clearTimeout(slowT); setSlow(false); runBusy.current = false; setLoading(false) }
   }
 
   function openSaved(h: Saved) {
@@ -473,7 +489,9 @@ export default function App() {
               <button className="pill pill-fill" disabled={loading || text.trim().length < 15} onClick={run}>
                 {loading ? 'Analysing…' : 'Analyze brief'}
               </button>
-              <span className="text-sm opacity-60">{text.length}/2000</span>
+              <span className={`text-sm ${text.length >= 1900 ? 'font-semibold text-[#8e2a2c]' : 'opacity-60'}`}>{text.length}/2000{text.length >= 2000 ? ' (limit reached)' : ''}</span>
+              {text.trim().length > 0 && text.trim().length < 15 && <span role="status" className="text-sm text-[#8e2a2c]">Enter at least 15 characters.</span>}
+              {loading && slow && <span role="status" className="text-sm opacity-80">Waking the server, this can take up to a minute...</span>}
               <span className="ml-auto hidden text-sm opacity-60 sm:inline">No message handy?</span>
               {EXAMPLES.map((_, n) => <button key={n} className="pill pill-sm" onClick={() => useExample(n)}>Example {n + 1}</button>)}
             </div>
