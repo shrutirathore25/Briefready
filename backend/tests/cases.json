@@ -1,0 +1,22 @@
+[
+  {"id": "c01",
+   "text": "Build a modern website for my business. It should be simple, attractive and mobile-friendly. I need it ASAP.",
+   "confirmed": ["mobile"], "unclear": ["modern", "simple", "attractive", "asap"],
+   "missing": ["budget", "pages", "content", "hosting"], "not_missing": ["deadline"]},
+  {"id": "c02",
+   "text": "I need a modern, mobile-friendly website with Home, About and Contact pages. Ready ASAP. I will provide the logo.",
+   "confirmed": ["pages", "mobile"], "unclear": ["modern", "asap"],
+   "missing": ["budget", "hosting"], "not_missing": ["pages"]},
+  {"id": "c03",
+   "text": "Make me an online store to sell handmade candles. Budget is 20k. Deadline 30 December. Payments via UPI.",
+   "confirmed": [], "unclear": [],
+   "missing": ["hosting"], "not_missing": ["budget", "deadline"]},
+  {"id": "c04",
+   "text": "We want an Android app for our gym members to book classes. Please make it user friendly.",
+   "confirmed": [], "unclear": ["friendly"],
+   "missing": ["budget"], "not_missing": []},
+  {"id": "c05",
+   "text": "Need a logo for my bakery. Something clean and professional. Need it by next week.",
+   "confirmed": [], "unclear": ["clean", "professional"],
+   "missing": [], "not_missing": []}
+]
