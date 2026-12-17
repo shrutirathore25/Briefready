@@ -4,6 +4,7 @@ import { copyText } from './lib/copy'
 import { MAX_LINK_CHARS } from './lib/share'
 import { addVersion, statusChanges, type VItem, type Version } from './lib/versions'
 import { diffLines, diffStats } from './lib/diff'
+import { ScrollProgress, SplitHeadline } from './anim'
 import { makeShareUrl } from './lib/shareBrief'
 import type { Session } from '@supabase/supabase-js'
 import { AuthModal } from './AuthModal'
@@ -526,16 +527,17 @@ export default function App() {
         <i className="absolute bottom-0 left-[calc(50%+120px)] right-5 h-px bg-current opacity-30 lg:right-11" />
       </nav>
 
+      <ScrollProgress />
+
       {/* progress dashes, like the reference */}
       <div className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 mix-blend-difference text-white">{active !== 2 && <Dash on={active} />}</div>
 
       {/* HERO */}
       <section id="top" className="sec-hero relative flex min-h-screen items-center overflow-hidden px-5 pb-24 pt-28 lg:px-11">
-        <div className="mx-auto grid w-full max-w-[1300px] items-center gap-12 lg:grid-cols-[1.25fr_1fr]">
+        <i aria-hidden className="blob blob-a" /><i aria-hidden className="blob blob-b" />
+        <div className="relative z-10 mx-auto grid w-full max-w-[1300px] items-center gap-12 lg:grid-cols-[1.25fr_1fr]">
           <div className="relative">
-            <h1 className="text-[clamp(44px,8.2vw,112px)] uppercase leading-[1.02] tracking-[-.01em]">
-              Say it<br />clearly
-            </h1>
+            <SplitHeadline lines={['Say it', 'clearly']} className="text-[clamp(44px,8.2vw,112px)] uppercase leading-[1.02] tracking-[-.01em]" />
             <span className="sticker float" style={{ ['--r' as string]: '-6deg', transform: 'rotate(-6deg)', top: '8%', left: '58%', animationDelay: '.5s' }}>vague</span>
             <span className="sticker" style={{ transform: 'rotate(4deg)', top: '62%', left: '47%', animationDelay: '.8s' }}>ASAP?</span>
             <span className="sticker" style={{ transform: 'rotate(-3deg)', top: '88%', left: '8%', animationDelay: '1.1s' }}>asked, not guessed</span>
