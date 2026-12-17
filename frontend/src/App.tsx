@@ -508,9 +508,14 @@ export default function App() {
                   </span>
                 ))}
               </div>
+              {count('confirmed') === 0 && count('unclear') === 0 && (
+                <p role="status" className="mt-4 rounded-xl bg-[#f6dedc] p-3 text-sm text-brick">
+                  No readable requirements found in this text. Try pasting the client's actual message.
+                </p>
+              )}
               {res.notes.length > 0 && (
                 <p className="mt-4 text-sm opacity-70">
-                  <b>{res.mode === 'ai' ? 'AI with evidence check' : 'Rule-based analysis'}.</b> {res.notes.join(' ')}
+                  <b>{res.mode === 'ai' ? 'AI with evidence check' : 'Rule-based analysis'}.</b> {res.notes.join(' | ')}
                 </p>
               )}
 
