@@ -4,7 +4,7 @@ import { copyText } from './lib/copy'
 import { MAX_LINK_CHARS } from './lib/share'
 import { addVersion, statusChanges, type VItem, type Version } from './lib/versions'
 import { diffLines, diffStats } from './lib/diff'
-import { ScrollProgress, SplitHeadline } from './anim'
+import { AnalysingStatus, CountUp, ScrollProgress, SplitHeadline } from './anim'
 import { makeShareUrl } from './lib/shareBrief'
 import type { Session } from '@supabase/supabase-js'
 import { AuthModal } from './AuthModal'
@@ -595,9 +595,12 @@ export default function App() {
           <h2 className="text-[clamp(34px,5vw,64px)] uppercase leading-[1.08]">Paste the request</h2>
           <div className="mt-8 rounded-[28px] bg-white p-5 shadow-[0_20px_50px_-20px_rgba(42,15,13,.3)] md:p-8">
             <label htmlFor="req" className="sr-only">Client request</label>
+            <div className={`relative ${loading ? 'scanning' : ''}`}>
             <textarea id="req" maxLength={2000} value={text} onChange={(e) => setText(e.target.value)}
               placeholder="e.g. Build a modern website for my business. It should be simple, attractive and mobile-friendly. I need it ASAP."
               className="h-40 w-full resize-none rounded-2xl border border-ink/15 bg-cream2 p-4 text-[17px] leading-[1.6] outline-none focus:border-brick" />
+            {loading && <i aria-hidden className="scan-line" />}
+            </div>
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <button className="pill pill-fill" disabled={loading || text.trim().length < 15} onClick={run}>
                 {loading ? 'Analysing…' : 'Analyze brief'}
@@ -608,6 +611,7 @@ export default function App() {
               <span className="ml-auto hidden text-sm opacity-60 sm:inline">No message handy?</span>
               {EXAMPLES.map((_, n) => <button key={n} className="pill pill-sm" onClick={() => useExample(n)}>Example {n + 1}</button>)}
             </div>
+            {loading && <div className="mt-4"><AnalysingStatus /></div>}
             {error && <p role="alert" className="mt-4 rounded-xl bg-[#f6dedc] p-3 text-brick">{error}</p>}
           </div>
 
@@ -617,7 +621,7 @@ export default function App() {
               <div className="mt-5 flex flex-wrap gap-3">
                 {GROUPS.map((g) => (
                   <span key={g.key} className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold ${g.bg}`}>
-                    <i className={`h-2.5 w-2.5 rounded-full ${g.dot}`} />{count(g.key)} {g.title.toLowerCase()}
+                    <i className={`h-2.5 w-2.5 rounded-full ${g.dot}`} /><CountUp to={count(g.key)} delay={200} /> {g.title.toLowerCase()}
                   </span>
                 ))}
               </div>
