@@ -5,6 +5,10 @@ import { MAX_LINK_CHARS } from './lib/share'
 import { addVersion, statusChanges, type VItem, type Version } from './lib/versions'
 import { diffLines, diffStats } from './lib/diff'
 import { makeShareUrl } from './lib/shareBrief'
+import type { Session } from '@supabase/supabase-js'
+import { AuthModal } from './AuthModal'
+import { AccountModal } from './AccountModal'
+import { cloudEnabled, getSession, onAuth, pullBriefs, pushBriefs, removeBrief, signOut } from './lib/cloud'
 
 const API: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
@@ -162,6 +166,62 @@ export default function App() {
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
   const [verMsg, setVerMsg] = useState('')
   const [shareMsg, setShareMsg] = useState('')
+  const [session, setSession] = useState<Session | null>(null)
+  const [authOpen, setAuthOpen] = useState(false)
+  const [acctOpen, setAcctOpen] = useState(false)
+  const [cloudMsg, setCloudMsg] = useState('')
+  const cloudReady = useRef(false)
+  const CLOUD_FAIL = 'Saved on this device only (cloud unavailable).'
+
+  // restore a sign-in after refresh and follow sign-in / sign-out
+  useEffect(() => {
+    if (!cloudEnabled) return
+    let alive = true
+    getSession().then((s) => { if (alive) setSession(s) }).catch(() => { /* guest */ })
+    const off = onAuth((s) => { if (alive) setSession(s) })
+    return () => { alive = false; off() }
+  }, [])
+
+  // after sign-in: pull cloud briefs and merge (newer savedAt wins, nothing is deleted)
+  const uid = session?.user.id ?? null
+  useEffect(() => {
+    cloudReady.current = false
+    if (!cloudEnabled || !uid) return
+    let alive = true
+    pullBriefs().then((rows) => {
+      if (!alive) return
+      const cloud = (rows as unknown as Saved[]).filter(
+        (x) => x && typeof x.id === 'string' && typeof x.text === 'string' && x.res && typeof x.savedAt === 'number')
+      setHistory((local) => {
+        const map = new Map<string, Saved>()
+        for (const x of [...local, ...cloud]) {
+          const o = map.get(x.id)
+          if (!o || x.savedAt > o.savedAt) map.set(x.id, x)
+        }
+        return [...map.values()].sort((a, b) => b.savedAt - a.savedAt)
+      })
+      cloudReady.current = true
+      setCloudMsg('')
+    }).catch(() => { if (alive) setCloudMsg(CLOUD_FAIL) })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid])
+
+  // push changes after a short pause, only once the first pull has finished
+  useEffect(() => {
+    if (!cloudEnabled || !uid || !cloudReady.current) return
+    const t = setTimeout(() => {
+      pushBriefs(uid, history).then(() => setCloudMsg('')).catch(() => setCloudMsg(CLOUD_FAIL))
+    }, 1500)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history, uid])
+
+  function doSignOut() {
+    cloudReady.current = false
+    signOut().catch(() => { /* ignore */ })
+    setSession(null); setCloudMsg('')
+  }
   const resultRef = useRef<HTMLDivElement>(null)
 
   // nav colour follows whichever section sits under the bar
@@ -312,11 +372,16 @@ export default function App() {
   }
   function removeSaved(id: string) {
     setHistory((h) => h.filter((x) => x.id !== id))
+    if (cloudEnabled && session) removeBrief(session.user.id, id).catch(() => setCloudMsg(CLOUD_FAIL))
     if (id === currentId) { setCurrentId(null); try { localStorage.removeItem(CURRENT_KEY) } catch { /* ignore */ } }
     setConfirmDel(null)
   }
   function clearAll() {
     setHistory([]); setCurrentId(null); setConfirmClear(false)
+    if (cloudEnabled && session) {
+      const u = session.user.id
+      history.forEach((x) => { removeBrief(u, x.id).catch(() => setCloudMsg(CLOUD_FAIL)) })
+    }
     try { localStorage.removeItem(CURRENT_KEY) } catch { /* ignore */ }
   }
 
@@ -396,6 +461,17 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
+      {authOpen && <AuthModal onClose={() => setAuthOpen(false)} onDone={(s) => { setSession(s); setAuthOpen(false) }} />}
+      {acctOpen && session && (
+        <AccountModal
+          email={session.user.email ?? 'Signed in'}
+          userId={session.user.id}
+          count={history.length}
+          status={cloudMsg}
+          onClose={() => setAcctOpen(false)}
+          onSignOut={() => { setAcctOpen(false); doSignOut() }}
+        />
+      )}
       {/* NAV */}
       <nav className="nav fixed inset-x-0 top-0 z-50 h-[68px]" data-theme={theme === 'cream' ? undefined : theme}>
         <button onClick={() => go('top')} className="serif absolute left-1/2 top-3 -translate-x-1/2 text-center leading-none">
@@ -408,6 +484,11 @@ export default function App() {
         </div>
         <div className="absolute right-5 top-[22px] hidden gap-8 text-[16px] md:flex lg:right-11">
           {history.length > 0 && <button onClick={() => go('history')}>Recent briefs</button>}
+          {cloudEnabled && (session
+            ? <button onClick={() => setAcctOpen(true)} title={session.user.email ?? 'Account'} className="max-w-[160px] truncate">
+                Account: {(session.user.email ?? 'signed in').split('@')[0]}
+              </button>
+            : <button onClick={() => setAuthOpen(true)}>Sign in (optional)</button>)}
           <button onClick={() => go('about')}>Why trust it</button>
           <button onClick={() => go('tool')} className="font-semibold">Analyze a brief</button>
         </div>
@@ -698,7 +779,17 @@ export default function App() {
                   </span>
                 ) : <button className="pill pill-sm" onClick={() => setConfirmClear(true)}>Clear all</button>)}
               </div>
-              <p className="mt-2 text-sm opacity-70">Saved in this browser only. No account needed, and nothing is sent to a server.</p>
+              <p className="mt-2 text-sm opacity-70">{session
+                ? 'Synced to your account (' + (session.user.email ?? 'signed in') + '). Only you can read these briefs.'
+                : 'Saved in this browser only. No account needed, and nothing is sent to a server.'}</p>
+              {cloudEnabled && (
+                <p className="mt-2 text-sm">
+                  {session
+                    ? <button className="pill pill-sm" onClick={doSignOut}>Sign out</button>
+                    : <button className="pill pill-sm" onClick={() => setAuthOpen(true)}>Sign in (optional)</button>}
+                  {cloudMsg && <span role="status" className="ml-3 opacity-80">{cloudMsg}</span>}
+                </p>
+              )}
               {!storageOk && <p role="alert" className="mt-3 rounded-xl bg-[#fbefd8] p-3 text-sm">This browser blocked saving, so history will disappear when you close the page. The tool still works.</p>}
               <ul className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {history.map((h) => {
