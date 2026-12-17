@@ -4,7 +4,7 @@ import { copyText } from './lib/copy'
 import { MAX_LINK_CHARS } from './lib/share'
 import { addVersion, statusChanges, type VItem, type Version } from './lib/versions'
 import { diffLines, diffStats } from './lib/diff'
-import { AnalysingStatus, CountUp, ScrollProgress, SplitHeadline } from './anim'
+import { AnalysingStatus, CountUp, Reveal, ScrollProgress, SplitHeadline } from './anim'
 import { makeShareUrl } from './lib/shareBrief'
 import type { Session } from '@supabase/supabase-js'
 import { AuthModal } from './AuthModal'
@@ -579,11 +579,11 @@ export default function App() {
               ['See the evidence', 'Every confirmed item is tied to a quote that exists word for word in the original.'],
               ['Send the questions', 'Get a draft brief, a checklist and prioritised questions. Edit and copy them.'],
             ].map(([t, d], i) => (
-              <li key={t} className="border-t border-[#f6eadb]/40 pt-6">
+              <Reveal as="li" key={t} delay={i * 140} className="border-t border-[#f6eadb]/40 pt-6">
                 <span className="serif text-[44px] opacity-60">{i + 1}</span>
                 <h3 className="mt-3 text-[26px]">{t}</h3>
                 <p className="mt-3 max-w-[340px] text-[17px] leading-[1.65] opacity-90">{d}</p>
-              </li>
+              </Reveal>
             ))}
           </ol>
         </div>
@@ -669,10 +669,10 @@ export default function App() {
                 </section>
 
                 <section className="space-y-4">
-                  {GROUPS.map((g) => {
+                  {GROUPS.map((g, gi) => {
                     const list = res.items.filter((i) => i.status === g.key)
                     return (
-                      <div key={g.key} className={`rounded-[24px] p-5 ${g.bg}`}>
+                      <div key={g.key} className={`rise lift rounded-[24px] p-5 ${g.bg}`} style={{ animationDelay: `${250 + gi * 170}ms` }}>
                         <h3 className="flex items-center gap-2 text-[20px]"><i className={`h-3 w-3 rounded-full ${g.dot}`} />{g.title} <span className="font-sans text-[16px]">({list.length})</span></h3>
                         <ul className="mt-2 space-y-2 text-[15px]">
                           {list.map((i) => (
