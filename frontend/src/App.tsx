@@ -182,28 +182,60 @@ export default function App() {
     return () => { alive = false; off() }
   }, [])
 
-  // after sign-in: pull cloud briefs and merge (newer savedAt wins, nothing is deleted)
+  // ids of briefs known to exist in this account's cloud copy (tells "deleted elsewhere" apart from "new here")
+  const syncKey = (u: string) => 'briefready.synced.' + u
+  function readSynced(u: string): Set<string> {
+    try { return new Set<string>(JSON.parse(localStorage.getItem(syncKey(u)) || '[]')) } catch { return new Set<string>() }
+  }
+  function writeSynced(u: string, ids: Iterable<string>) {
+    try { localStorage.setItem(syncKey(u), JSON.stringify([...ids])) } catch { /* ignore */ }
+  }
+
+  // pull the cloud copy and merge: newer savedAt wins, and a brief that was synced before
+  // but is gone from the cloud was deleted on another device, so it is dropped here too
+  function pullMerge(u: string, alive: () => boolean) {
+    return pullBriefs().then((rows) => {
+      if (!alive()) return
+      const cloud = (rows as unknown as Saved[]).filter(
+        (x) => x && typeof x.id === 'string' && typeof x.text === 'string' && x.res && typeof x.savedAt === 'number')
+      const cloudIds = new Set(cloud.map((x) => x.id))
+      const synced = readSynced(u)
+      setHistory((local) => {
+        const map = new Map<string, Saved>()
+        for (const x of local) {
+          if (synced.has(x.id) && !cloudIds.has(x.id)) continue
+          map.set(x.id, x)
+        }
+        for (const x of cloud) {
+          const o = map.get(x.id)
+          if (!o || x.savedAt > o.savedAt) map.set(x.id, x)
+        }
+        return [...map.values()].sort((p, q) => q.savedAt - p.savedAt)
+      })
+      writeSynced(u, cloudIds)
+    })
+  }
+
   const uid = session?.user.id ?? null
   useEffect(() => {
     cloudReady.current = false
     if (!cloudEnabled || !uid) return
     let alive = true
-    pullBriefs().then((rows) => {
-      if (!alive) return
-      const cloud = (rows as unknown as Saved[]).filter(
-        (x) => x && typeof x.id === 'string' && typeof x.text === 'string' && x.res && typeof x.savedAt === 'number')
-      setHistory((local) => {
-        const map = new Map<string, Saved>()
-        for (const x of [...local, ...cloud]) {
-          const o = map.get(x.id)
-          if (!o || x.savedAt > o.savedAt) map.set(x.id, x)
-        }
-        return [...map.values()].sort((a, b) => b.savedAt - a.savedAt)
-      })
-      cloudReady.current = true
-      setCloudMsg('')
-    }).catch(() => { if (alive) setCloudMsg(CLOUD_FAIL) })
-    return () => { alive = false }
+    pullMerge(uid, () => alive)
+      .then(() => { if (alive) { cloudReady.current = true; setCloudMsg('') } })
+      .catch(() => { if (alive) setCloudMsg(CLOUD_FAIL) })
+    const refresh = () => {
+      if (document.visibilityState === 'visible' && cloudReady.current) pullMerge(uid, () => alive).catch(() => { /* keep local copy */ })
+    }
+    const timer = setInterval(refresh, 20000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid])
 
@@ -211,7 +243,7 @@ export default function App() {
   useEffect(() => {
     if (!cloudEnabled || !uid || !cloudReady.current) return
     const t = setTimeout(() => {
-      pushBriefs(uid, history).then(() => setCloudMsg('')).catch(() => setCloudMsg(CLOUD_FAIL))
+      pushBriefs(uid, history).then(() => { writeSynced(uid, [...readSynced(uid), ...history.map((x) => x.id)]); setCloudMsg('') }).catch(() => setCloudMsg(CLOUD_FAIL))
     }, 1500)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -482,14 +514,12 @@ export default function App() {
           <button onClick={() => go('how')}>How it works</button>
           <button onClick={() => go('tool')}>Try it</button>
         </div>
-        <div className="absolute right-5 top-[22px] hidden gap-8 text-[16px] md:flex lg:right-11">
-          {history.length > 0 && <button onClick={() => go('history')}>Recent briefs</button>}
+        <div className="absolute right-5 top-[22px] hidden gap-4 text-[14px] md:flex lg:right-11 lg:gap-5 xl:gap-6 xl:text-[15px] 2xl:gap-8 2xl:text-[16px]">
+          {history.length > 0 && <button onClick={() => go('history')} className="hidden lg:block">Recent briefs</button>}
           {cloudEnabled && (session
-            ? <button onClick={() => setAcctOpen(true)} title={session.user.email ?? 'Account'} className="max-w-[160px] truncate">
-                Account: {(session.user.email ?? 'signed in').split('@')[0]}
-              </button>
-            : <button onClick={() => setAuthOpen(true)}>Sign in (optional)</button>)}
-          <button onClick={() => go('about')}>Why trust it</button>
+            ? <button onClick={() => setAcctOpen(true)} title={session.user.email ?? 'Account'}>Account</button>
+            : <button onClick={() => setAuthOpen(true)}>Sign in</button>)}
+          <button onClick={() => go('about')} className="hidden xl:block">Why trust it</button>
           <button onClick={() => go('tool')} className="font-semibold">Analyze a brief</button>
         </div>
         <i className="absolute bottom-0 left-5 right-[calc(50%+120px)] h-px bg-current opacity-30 lg:left-11" />
