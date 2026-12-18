@@ -4,7 +4,7 @@
 
 BriefReady reads a client request and separates what the client confirmed from what is unclear and what is missing. Every confirmed item is backed by the client's own words.
 
-**Live app:** https://briefready-coral-eight.vercel.app (no sign-in needed)
+**Live app:** https://briefready-coral-eight.vercel.app
 
 [![BriefReady home page](docs/home.png)](https://briefready-coral-eight.vercel.app)
 
