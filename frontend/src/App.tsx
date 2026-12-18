@@ -170,6 +170,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [acctOpen, setAcctOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [cloudMsg, setCloudMsg] = useState('')
   const cloudReady = useRef(false)
   const CLOUD_FAIL = 'Saved on this device only (cloud unavailable).'
@@ -525,6 +526,28 @@ export default function App() {
         </div>
         <i className="absolute bottom-0 left-5 right-[calc(50%+120px)] h-px bg-current opacity-30 lg:left-11" />
         <i className="absolute bottom-0 left-[calc(50%+120px)] right-5 h-px bg-current opacity-30 lg:right-11" />
+        <button type="button" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} aria-controls="mobile-menu"
+          onClick={() => setMenuOpen((o) => !o)}
+          className="absolute right-3 top-[14px] z-10 flex h-10 w-10 items-center justify-center rounded-full border border-current/30 md:hidden">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            {menuOpen ? <path d="M3 3l12 12M15 3L3 15" /> : <path d="M2 5h14M2 9h14M2 13h14" />}
+          </svg>
+        </button>
+        {menuOpen && (
+          <>
+            <div className="fixed inset-0 md:hidden" onClick={() => setMenuOpen(false)} aria-hidden="true" />
+            <div id="mobile-menu" className="absolute right-3 top-[60px] z-10 w-[min(280px,calc(100vw-24px))] rounded-2xl bg-cream p-2 text-[17px] text-ink shadow-xl md:hidden">
+              <button className="block w-full rounded-xl px-4 py-3 text-left hover:bg-peach/40" onClick={() => { setMenuOpen(false); go('how') }}>How it works</button>
+              <button className="block w-full rounded-xl px-4 py-3 text-left hover:bg-peach/40" onClick={() => { setMenuOpen(false); go('tool') }}>Try it</button>
+              {history.length > 0 && <button className="block w-full rounded-xl px-4 py-3 text-left hover:bg-peach/40" onClick={() => { setMenuOpen(false); go('history') }}>Recent briefs</button>}
+              {cloudEnabled && (session
+                ? <button className="block w-full rounded-xl px-4 py-3 text-left hover:bg-peach/40" onClick={() => { setMenuOpen(false); setAcctOpen(true) }}>Account ({(session.user.email ?? 'signed in').split('@')[0]})</button>
+                : <button className="block w-full rounded-xl px-4 py-3 text-left hover:bg-peach/40" onClick={() => { setMenuOpen(false); setAuthOpen(true) }}>Sign in</button>)}
+              <button className="block w-full rounded-xl px-4 py-3 text-left hover:bg-peach/40" onClick={() => { setMenuOpen(false); go('about') }}>Why trust it</button>
+              <button className="block w-full rounded-xl px-4 py-3 text-left font-semibold hover:bg-peach/40" onClick={() => { setMenuOpen(false); go('tool') }}>Analyze a brief</button>
+            </div>
+          </>
+        )}
       </nav>
 
       <ScrollProgress />
