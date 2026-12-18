@@ -151,6 +151,3 @@ Briefready/
 - **Backend (Render):** root `backend`, build `pip install -r requirements.txt`, start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, plus the `LLM_*` variables.
 - **Frontend (Vercel):** root `frontend`, with `VITE_API_URL` set to the backend address and the optional Supabase variables. Variables are applied at build time, so redeploy after changing them.
 
----
-
-*Team Vyora · TryHackingMe Hackathon · CodeEncoders India 2026*
