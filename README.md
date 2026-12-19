@@ -4,7 +4,7 @@
 
 BriefReady reads a client request and separates what the client confirmed from what is unclear and what is missing. Every confirmed item is backed by the client's own words.
 
-**Live app:** https://briefready-coral-eight.vercel.app (no sign-in needed)
+**Live app:** https://briefready-coral-eight.vercel.app
 
 [![BriefReady home page](docs/home.png)](https://briefready-coral-eight.vercel.app)
 
@@ -151,6 +151,3 @@ Briefready/
 - **Backend (Render):** root `backend`, build `pip install -r requirements.txt`, start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, plus the `LLM_*` variables.
 - **Frontend (Vercel):** root `frontend`, with `VITE_API_URL` set to the backend address and the optional Supabase variables. Variables are applied at build time, so redeploy after changing them.
 
----
-
-*Team Vyora · TryHackingMe Hackathon · CodeEncoders India 2026*
