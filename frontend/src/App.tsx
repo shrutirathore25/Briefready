@@ -251,10 +251,21 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [history, uid])
 
-  function doSignOut() {
+  async function doSignOut() {
+    const u = session?.user.id ?? null
+    let synced = true
+    if (u && cloudReady.current) {
+      try { await pushBriefs(u, history) } catch { synced = false }
+    }
     cloudReady.current = false
     signOut().catch(() => { /* ignore */ })
-    setSession(null); setCloudMsg('')
+    if (synced) {
+      // privacy: the briefs live in the account, so remove this browser's copy (shared computers)
+      setHistory([]); setCurrentId(null)
+      try { localStorage.removeItem(CURRENT_KEY); if (u) localStorage.removeItem('briefready.synced.' + u) } catch { /* ignore */ }
+    }
+    setSession(null)
+    setCloudMsg(synced ? '' : 'Signed out. The cloud could not be reached, so your briefs stay on this device only.')
   }
   const resultRef = useRef<HTMLDivElement>(null)
 

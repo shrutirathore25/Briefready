@@ -29,7 +29,7 @@ export function AccountModal({ email, userId, count, status, onClose, onSignOut 
           <div className="flex justify-between gap-3"><dt className="opacity-70">Account ID</dt><dd className="font-mono text-xs">{userId.slice(0, 8)}...</dd></div>
         </dl>
         {!ok && <p role="alert" className="mt-3 text-sm text-[#8e2a2c]">{status}</p>}
-        <p className="mt-3 text-xs opacity-70">Your briefs sync to this account and only you can read them. After you sign out, a copy stays in this browser until you use Clear all.</p>
+        <p className="mt-3 text-xs opacity-70">Your briefs sync to this account and only you can read them. When you sign out, this browser's copy is removed. Your briefs stay safe in your account.</p>
         <div className="mt-4 flex gap-2">
           <button type="button" className="pill pill-sm pill-fill" onClick={onSignOut}>Sign out</button>
           <button type="button" className="pill pill-sm" onClick={onClose}>Close</button>
